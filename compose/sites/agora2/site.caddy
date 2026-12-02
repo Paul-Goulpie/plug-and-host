@@ -1,0 +1,5 @@
+# Agora-Project "agora2"
+agora2.example.org {
+	import common
+	reverse_proxy agora2:80
+}

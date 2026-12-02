@@ -1,0 +1,176 @@
+# plug-and-host: reverse proxy + hosted sites.
+# Run from the repository root: `docker compose up -d --build`
+# (reads .env from this directory). Site data lives under ${DATA_DIR}.
+name: plug-and-host
+
+x-site: &site
+  restart: unless-stopped
+  environment: &site-env
+    SMTP_HOST: ${SMTP_HOST:-}
+    SMTP_PORT: ${SMTP_PORT:-587}
+    SMTP_TLS: ${SMTP_TLS:-on}
+
+x-mariadb: &mariadb
+  image: mariadb:10.11
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+    interval: 30s
+    timeout: 5s
+    retries: 5
+    start_period: 60s
+    start_interval: 2s
+
+services:
+  caddy:
+    build:
+      context: ./images/caddy
+    image: plug-and-host/caddy:2.11.9
+    restart: unless-stopped
+    env_file:
+      - .env
+    # The reverse proxy is the only service publishing ports.
+    # 80 serves HTTP->HTTPS redirects; 443/udp is HTTP/3.
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./compose/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./compose/caddy/tls:/etc/caddy/tls:ro
+      - ./compose/sites:/etc/caddy/sites:ro
+      - caddy_data:/data      # certificates and ACME account: must persist
+      - caddy_config:/config
+    networks:
+      - agora1_front
+      - agora2_front
+      - blog_front
+
+  # --- Agora-Project "agora1" ---------------------------------------------
+  agora1:
+    <<: *site
+    build: &agora-build
+      context: ./images
+      dockerfile: agora-project/Dockerfile
+    image: plug-and-host/agora-project:php8.2
+    environment:
+      <<: *site-env
+      SITE_HOSTNAME: www.agora1.example.org
+      SMTP_USER: ${AGORA1_SMTP_USER:-}
+      SMTP_PASSWORD: ${AGORA1_SMTP_PASSWORD:-}
+      SMTP_FROM: ${AGORA1_SMTP_FROM:-}
+    volumes:
+      - ${DATA_DIR:-/srv/plug-and-host}/agora1/www:/var/www/html
+    networks: [agora1_front, agora1_back]
+    depends_on:
+      agora1-db:
+        condition: service_healthy
+
+  agora1-db:
+    <<: *mariadb
+    environment:
+      MARIADB_DATABASE: agora1_db
+      MARIADB_USER: agora1_db
+      MARIADB_PASSWORD: ${AGORA1_DB_PASSWORD:?set AGORA1_DB_PASSWORD in .env}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - ${DATA_DIR:-/srv/plug-and-host}/agora1/db:/var/lib/mysql
+    networks:
+      agora1_back:
+        aliases: [db]
+
+  # --- Agora-Project "agora2" ----------------------------------------------
+  agora2:
+    <<: *site
+    build: *agora-build
+    image: plug-and-host/agora-project:php8.2
+    environment:
+      <<: *site-env
+      SITE_HOSTNAME: agora2.example.org
+      SMTP_USER: ${AGORA2_SMTP_USER:-}
+      SMTP_PASSWORD: ${AGORA2_SMTP_PASSWORD:-}
+      SMTP_FROM: ${AGORA2_SMTP_FROM:-}
+    volumes:
+      - ${DATA_DIR:-/srv/plug-and-host}/agora2/www:/var/www/html
+    networks: [agora2_front, agora2_back]
+    depends_on:
+      agora2-db:
+        condition: service_healthy
+
+  agora2-db:
+    <<: *mariadb
+    environment:
+      MARIADB_DATABASE: agora2_example_org
+      MARIADB_USER: agora2_example_org
+      MARIADB_PASSWORD: ${AGORA2_DB_PASSWORD:?set AGORA2_DB_PASSWORD in .env}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - ${DATA_DIR:-/srv/plug-and-host}/agora2/db:/var/lib/mysql
+    networks:
+      agora2_back:
+        aliases: [db]
+
+  # --- WordPress "blog" ----------------------------------------------------
+  blog:
+    <<: *site
+    build:
+      context: ./images
+      dockerfile: wordpress/Dockerfile
+    image: plug-and-host/wordpress:php8.2
+    environment:
+      <<: *site-env
+      SITE_HOSTNAME: www.blog.example.org
+      SMTP_USER: ${BLOG_SMTP_USER:-}
+      SMTP_PASSWORD: ${BLOG_SMTP_PASSWORD:-}
+      SMTP_FROM: ${BLOG_SMTP_FROM:-}
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_NAME: www_blog_example_org
+      WORDPRESS_DB_USER: www_blog_example_org
+      WORDPRESS_DB_PASSWORD: ${BLOG_DB_PASSWORD:?set BLOG_DB_PASSWORD in .env}
+    volumes:
+      - ${DATA_DIR:-/srv/plug-and-host}/blog/www:/var/www/html
+    networks: [blog_front, blog_back]
+    depends_on:
+      blog-db:
+        condition: service_healthy
+
+  blog-db:
+    image: mysql:8.4
+    restart: unless-stopped
+    # Small-memory tuning for the Orange Pi.
+    command:
+      - --performance-schema=OFF
+      - --innodb-buffer-pool-size=128M
+      - --host-cache-size=0
+    environment:
+      MYSQL_DATABASE: www_blog_example_org
+      MYSQL_USER: www_blog_example_org
+      MYSQL_PASSWORD: ${BLOG_DB_PASSWORD:?set BLOG_DB_PASSWORD in .env}
+      MYSQL_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - ${DATA_DIR:-/srv/plug-and-host}/blog/db:/var/lib/mysql
+    networks:
+      blog_back:
+        aliases: [db]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+      start_interval: 2s
+
+networks:
+  # Front networks: the proxy joins all of them; sites cannot reach each
+  # other. Back networks are internal: databases have no Internet access
+  # and are only reachable by their own site (as host "db").
+  agora1_front: {}
+  agora2_front: {}
+  blog_front: {}
+  agora1_back: {internal: true}
+  agora2_back: {internal: true}
+  blog_back: {internal: true}
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}

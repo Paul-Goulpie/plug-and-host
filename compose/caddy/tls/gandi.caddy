@@ -1,0 +1,4 @@
+# Public certificates (Let's Encrypt / ZeroSSL) through the DNS-01
+# challenge on Gandi LiveDNS: no inbound port needed for ACME, and
+# certificates keep renewing whatever the current public IP is.
+acme_dns gandi {$GANDI_BEARER_TOKEN}

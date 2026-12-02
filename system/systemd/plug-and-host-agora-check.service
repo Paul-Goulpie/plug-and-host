@@ -1,0 +1,16 @@
+[Unit]
+Description=plug-and-host: check for a new Agora-Project release and notify by mail
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# Mails AGORA_UPDATE_NOTIFY_EMAIL once per new version (through a site
+# container's mail relay); AGORA_UPDATE_AUTO_STAGE=yes also stages and
+# tests it. Nothing is changed in production.
+ExecStart=/opt/plug-and-host/scripts/agora-upgrade.sh check --notify
+StateDirectory=plug-and-host
+StateDirectoryMode=0700
+UMask=0077
+Nice=10
+IOSchedulingClass=idle

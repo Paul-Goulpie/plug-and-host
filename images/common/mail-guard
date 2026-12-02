@@ -1,0 +1,39 @@
+#!/bin/sh
+# sendmail replacement for staging instances: relay a message through
+# msmtp only when every recipient (To, Cc, Bcc headers) is listed in
+# MAIL_ALLOWED_RCPTS; otherwise drop it and log the recipients. A copy of
+# a production site sends real mail: this keeps its notifications from
+# reaching the members, while the test account still gets its own.
+#
+# Installed as PHP's sendmail_path by msmtp-setup when MAIL_ALLOWED_RCPTS
+# is set. The list is read from /etc/mail-guard.allow (one address per line).
+set -eu
+
+allow=/etc/mail-guard.allow
+msg=$(mktemp)
+trap 'rm -f "$msg"' EXIT
+cat >"$msg"
+
+# Header block only, continuation lines joined, then the addresses of the
+# recipient headers.
+rcpts=$(awk '
+    /^\r?$/ { exit }
+    /^[ \t]/ { line = line $0; next }
+    { if (line != "") print line; line = $0 }
+    END { if (line != "") print line }
+' "$msg" | grep -i '^\(to\|cc\|bcc\):' \
+    | grep -o '[A-Za-z0-9._%+-]*@[A-Za-z0-9.-]*' | tr 'A-Z' 'a-z' | sort -u)
+
+[ -r "$allow" ] || { echo "mail-guard: cannot read $allow, message dropped" >&2; exit 0; }
+blocked=
+for r in $rcpts; do
+    grep -qixF "$r" "$allow" || blocked="$blocked $r"
+done
+
+if [ -z "$rcpts" ] || [ -n "$blocked" ]; then
+    echo "mail-guard: message dropped, recipients not allowed:${blocked:- (none)}" >&2
+    exit 0
+fi
+
+echo "mail-guard: relaying message to $(echo $rcpts)" >&2
+exec /usr/bin/msmtp -t -i "$@" <"$msg"

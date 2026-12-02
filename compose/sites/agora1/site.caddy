@@ -1,0 +1,9 @@
+# Agora-Project "agora1"
+www.agora1.example.org {
+	import common
+	reverse_proxy agora1:80
+}
+
+agora1.example.org, agora1-alias.example.org, www.agora1-alias.example.org {
+	import redirect_to www.agora1.example.org
+}

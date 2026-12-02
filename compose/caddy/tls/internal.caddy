@@ -1,0 +1,3 @@
+# Certificates from Caddy's own local CA (not trusted by browsers): for
+# tests, or until the Gandi token exists. Nothing is sent to any ACME CA.
+local_certs

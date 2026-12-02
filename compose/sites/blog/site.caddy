@@ -1,0 +1,9 @@
+# WordPress "blog"
+www.blog.example.org {
+	import common
+	reverse_proxy blog:80
+}
+
+blog.example.org {
+	import redirect_to www.blog.example.org
+}

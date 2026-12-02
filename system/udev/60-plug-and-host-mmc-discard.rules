@@ -1,0 +1,5 @@
+# Installed to /etc/udev/rules.d/.
+# SD cards advertise huge discards (2 GB per command on a Lexar 128 GB).
+# The MMC host stays claimed for the whole erase: past 120 s the kernel
+# reports a hung task (mmc_rescan) and panics. Keep each discard small.
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="mmcblk[0-9]", ATTR{queue/discard_max_bytes}="67108864"

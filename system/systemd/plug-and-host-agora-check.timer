@@ -1,0 +1,10 @@
+[Unit]
+Description=plug-and-host: check for Agora-Project releases once a day
+
+[Timer]
+OnCalendar=*-*-* 07:00
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

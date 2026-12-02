@@ -1,0 +1,10 @@
+[Unit]
+Description=plug-and-host: run upnp every 15min
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=15min
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target

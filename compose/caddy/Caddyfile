@@ -1,0 +1,34 @@
+# Reverse proxy for all hosted sites.
+# {$VAR} placeholders are read from the environment (.env) at load time.
+{
+	email {$ACME_EMAIL}
+	# Certificate issuer, chosen by CADDY_TLS in .env: tls/gandi.caddy
+	# (public certificates, DNS-01 on Gandi LiveDNS) or tls/internal.caddy
+	# (Caddy's local CA).
+	import /etc/caddy/tls/{$CADDY_TLS:gandi}.caddy
+
+	servers {
+		# Only a configured front proxy may set the client IP
+		# (X-Forwarded-For). See docs/behind-reverse-proxy.md.
+		trusted_proxies static {$FRONTEND_PROXY_IPS}
+	}
+}
+
+(common) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	log
+}
+
+# Permanent redirect of alias names to the canonical one: {args[0]}.
+(redirect_to) {
+	redir https://{args[0]}{uri} permanent
+}
+
+# One file per site: compose/sites/<site>/site.caddy
+import /etc/caddy/sites/*/site.caddy

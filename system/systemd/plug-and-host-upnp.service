@@ -1,0 +1,28 @@
+[Unit]
+Description=plug-and-host: Maintain router port mappings (UPnP IGD)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/plug-and-host/scripts/upnp-ports.sh
+# State lives in /var/lib/plug-and-host (PLUG_AND_HOST_STATE default).
+StateDirectory=plug-and-host
+StateDirectoryMode=0700
+UMask=0077
+
+# Hardening: network client only, read-only system.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=

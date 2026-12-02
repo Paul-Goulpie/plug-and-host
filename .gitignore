@@ -1,0 +1,19 @@
+# Secrets and local configuration
+.env
+*.secret
+secrets/
+
+# Runtime data (bind mounts, dumps, backups)
+data/
+*.sql
+*.sql.gz
+
+# Local notes for the assistant (may contain secrets)
+todo-claude
+
+# Downloaded OS images and tools
+*.img
+*.img.xz
+*.AppImage
+
+__pycache__/

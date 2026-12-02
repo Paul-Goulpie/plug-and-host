@@ -1,0 +1,51 @@
+From: plug-and-host
+Subject: [PATCH] fs: btrfs: decompress inline extents into a full sector
+
+Recent kernels (seen with 7.3) compress the whole zero-padded block of a
+small file: the zstd frame of a 157-byte inline extent declares a 4096-byte
+content size. U-Boot decompressed into a ram_bytes-sized buffer, and zstd
+fails with dstSize_tooSmall (error 70):
+
+  zstd_decompress: failed to decompress: 70
+  BTRFS: An error occurred while reading file /boot/armbianEnv.txt
+
+Decompress into a buffer of at least one sector (an inline extent never
+holds more) and copy ram_bytes out of it, as before.
+
+---
+--- a/fs/btrfs/inode.c
++++ b/fs/btrfs/inode.c
+@@ -367,6 +367,7 @@
+ 	char *dbuf = NULL;
+ 	u32 csize;
+ 	u32 dsize;
++	u32 dbuf_size;
+ 	int ret;
+ 
+ 	csize = btrfs_file_extent_inline_item_len(leaf, btrfs_item_nr(slot));
+@@ -380,8 +381,15 @@
+ 
+ 	/* Compressed extent, prepare the compressed and data buffer */
+ 	dsize = btrfs_file_extent_ram_bytes(leaf, fi);
++	/*
++	 * The compressed data may decompress to more than ram_bytes: recent
++	 * kernels compress the whole (zero padded) block, and zstd refuses to
++	 * decompress a frame whose content size exceeds the output buffer.
++	 * An inline extent never holds more than one sector.
++	 */
++	dbuf_size = max_t(u32, dsize, leaf->fs_info->sectorsize);
+ 	cbuf = malloc(csize);
+-	dbuf = malloc(dsize);
++	dbuf = malloc(dbuf_size);
+ 	if (!cbuf || !dbuf) {
+ 		ret = -ENOMEM;
+ 		goto out;
+@@ -389,7 +397,7 @@
+ 	read_extent_buffer(leaf, cbuf, btrfs_file_extent_inline_start(fi),
+ 			   csize);
+ 	ret = btrfs_decompress(btrfs_file_extent_compression(leaf, fi),
+-			       cbuf, csize, dbuf, dsize);
++			       cbuf, csize, dbuf, dbuf_size);
+ 	if (ret < 0) {
+ 		ret = -EIO;
+ 		goto out;

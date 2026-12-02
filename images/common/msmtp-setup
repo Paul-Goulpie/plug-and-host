@@ -1,0 +1,81 @@
+#!/bin/sh
+# Configure msmtp, used by PHP mail() as sendmail, from the environment,
+# then run the image's original entrypoint/command.
+#
+#   SMTP_HOST           relay host; empty = outgoing mail disabled
+#   SMTP_PORT           default 587 (STARTTLS); 465 = implicit TLS
+#   SMTP_TLS            on (default) | off (local test relays only)
+#   SMTP_USER           login; empty = no authentication
+#   SMTP_PASSWORD       password, or SMTP_PASSWORD_FILE to read it from a file
+#   SMTP_FROM           envelope sender (default: SMTP_USER if it is an
+#                       address, else noreply@$SITE_HOSTNAME)
+#   MAIL_ALLOWED_RCPTS  staging only: relay mail to these addresses only
+#                       (mail-guard), drop the rest
+#
+# Credentials stay out of the image: the config file is written at start,
+# readable by root and the web server group only.
+set -eu
+
+conf=/etc/msmtprc
+
+# Quote a value for msmtprc (double quotes, escaped \ and ").
+q() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"; }
+
+if [ -n "${SMTP_HOST:-}" ]; then
+    if [ -n "${SMTP_PASSWORD_FILE:-}" ]; then
+        SMTP_PASSWORD=$(cat "$SMTP_PASSWORD_FILE")
+    fi
+    port=${SMTP_PORT:-587}
+    tls=${SMTP_TLS:-on}
+    starttls=on
+    [ "$port" = 465 ] && starttls=off
+
+    umask 027
+    {
+        echo "defaults"
+        echo "logfile /dev/stderr"
+        echo "tls $tls"
+        if [ "$tls" = on ]; then
+            echo "tls_starttls $starttls"
+            echo "tls_trust_file /etc/ssl/certs/ca-certificates.crt"
+        fi
+        echo "account default"
+        echo "host $(q "$SMTP_HOST")"
+        echo "port $port"
+        if [ -n "${SMTP_USER:-}" ]; then
+            echo "auth on"
+            echo "user $(q "$SMTP_USER")"
+            echo "password $(q "${SMTP_PASSWORD:-}")"
+        else
+            echo "auth off"
+        fi
+        # Envelope sender: SMTP_FROM, else the login if it is an address,
+        # else noreply@<site hostname>.
+        from=${SMTP_FROM:-}
+        if [ -z "$from" ]; then
+            case ${SMTP_USER:-} in
+                *@*) from=$SMTP_USER ;;
+                *)   from=noreply@${SITE_HOSTNAME:-localhost} ;;
+            esac
+        fi
+        echo "from $(q "$from")"
+    } >"$conf"
+    chown root:www-data "$conf"
+    chmod 0640 "$conf"
+else
+    rm -f "$conf"
+fi
+
+# Staging copies of a site: only relay mail to MAIL_ALLOWED_RCPTS (space
+# separated addresses), see mail-guard.
+guard_ini=$PHP_INI_DIR/conf.d/zzz-mail-guard.ini
+if [ -n "${MAIL_ALLOWED_RCPTS:-}" ]; then
+    printf '%s\n' $MAIL_ALLOWED_RCPTS >/etc/mail-guard.allow
+    chmod 0644 /etc/mail-guard.allow   # read by PHP (www-data)
+    echo 'sendmail_path = "/usr/local/bin/mail-guard"' >"$guard_ini"
+else
+    rm -f /etc/mail-guard.allow "$guard_ini"
+fi
+
+unset SMTP_PASSWORD
+exec "$@"
